@@ -4,6 +4,8 @@ An end-to-end test automation framework built on **Playwright + TypeScript**, us
 
 Built by [The Testing Academy](https://thetestingacademy.com).
 
+[Getting started](#getting-started) · [Quality gates](#quality-gates) · [Running tests](#running-tests) · [Codex run screenshots](#error_user-login-in-the-visual-report)
+
 ## Tech stack
 
 | Area | Tool |
@@ -44,7 +46,7 @@ AdvancePlaywrightFramework3x
 
 ## Getting started
 
-Prerequisites: Node.js 20 or newer.
+Use Node.js 20.19+ on the 20.x line, 22.13+ on the 22.x line, or Node.js 24 LTS.
 
 ```bash
 git clone https://github.com/PramodDutta/AdvancePlaywrightFramework3x.git
@@ -56,6 +58,37 @@ cp .env.example .env           # then edit .env with your values
 
 npx playwright test            # run the suite
 ```
+
+## Quality gates
+
+![Before push: ESLint and TypeScript. Before a PR: five code review gates. In CI: ESLint and Playwright.](docs/images/quality-gates.webp)
+
+**Before pushing**, run the checks below. In a clone, `npm ci` or `npm install` enables the [pre-push hook](.githooks/pre-push). It checks the working tree in this order and stops the push if either command fails.
+
+```bash
+npm run lint
+npm run typecheck
+```
+
+The [Playwright ESLint rules](eslint.config.mjs) catch missing awaits on supported calls, fixed sleeps, forced actions, and debugger pauses. Spec rules also catch focused tests, unconditional skips, and missing assertions. The type check compiles the framework and its Playwright configuration with [strict TypeScript settings](tsconfig.json) and emits no files.
+
+To see a failure locally, run `npm run lint -- --no-inline-config src/tests/e2e/e2e-checkout-eslint-error.spec.ts`. This ignores the teaching spec's inline suppression and reports the intentional violations.
+
+**Before opening a pull request**, review the diff against all five gates. Record a file and line, command result, or report artifact for each decision. Mark any check you could not run as **unverified**. [Review evidence guide](rules/quality-gates.md)
+
+| Review gate | What to check in this framework |
+| --- | --- |
+| [Framework patterns](rules/03_framework%20patterns.md) | Reuse the existing fixtures and page objects. For a TTACart journey, end each visual step on the page named in its title. |
+| [AI slop review](rules/01_ai-slop.md) | Verify unfamiliar methods exist and the assertion would catch the regression. For login, check that the inventory loads after sign-in. |
+| [Avoid overengineering](rules/04_overengineer.md) | Identify the current caller and requirement for a new helper, class, or dependency. Check whether an existing component already handles it. |
+| [Code security](rules/02_code-security.md) | Check what credentials could appear in screenshots, traces, logs, or AI prompts. Review npm advisories when dependencies change. |
+| [Ponytail review](rules/05_ponytail_Review.md) | Remove duplication while preserving evidence. A GET after a booking update proves persistence, so keep that assertion. |
+
+The [Codex login screenshots](#error_user-login-in-the-visual-report) show two gates in practice: the login step masks the password hint, and the next step captures the product inventory after its assertions pass.
+
+**In GitHub Actions**, pushes and PRs targeting `main` or `master` run ESLint before browser installation. If lint passes, the job installs browsers and runs Playwright headless. TypeScript checking runs in the local pre-push hook. [CI workflow](.github/workflows/playwright.yml)
+
+The [checkout lint demo](src/tests/e2e/e2e-checkout-eslint-error.spec.ts) also illustrates a separate runner check. Its inline ESLint suppression allows lint to pass, but the committed `test.only` still stops full-suite CI because Playwright enables `forbidOnly` there. [Runner configuration](playwright.config.ts)
 
 ## Running tests
 
@@ -76,10 +109,11 @@ npm run flaky                                              # DeFlaky flake check
 
 > Don't add `--reporter=...` when you want the TTA report: it replaces the reporters in `playwright.config.ts`, and the TTA report is not written.
 
-The e2e specs in [src/tests/e2e/](src/tests/e2e/) all run the same TTACart checkout, each showing a different technique:
+The [TTACart E2E specs](src/tests/e2e/) cover login and checkout.
 
 | Spec | Shows |
 |---|---|
+| [e2e_login-error-user.spec.ts](src/tests/e2e/e2e_login-error-user.spec.ts) | Login as `error_user` and verify the product inventory. See the [step screenshots](#error_user-login-in-the-visual-report). |
 | [e2e-checkout.spec.ts](src/tests/e2e/e2e-checkout.spec.ts) | Page-object fixtures, login in `beforeEach` |
 | [e2e-checkout-with-visualStep.spec.ts](src/tests/e2e/e2e-checkout-with-visualStep.spec.ts) | One `visualStep` per page, login included |
 | [e2e-checkout_validFixture.spec.ts](src/tests/e2e/e2e-checkout_validFixture.spec.ts) | `validLogin` and `invalidLogin` state fixtures |
@@ -189,6 +223,22 @@ start tta-report/index.html       # Windows
 - **Self-Heal tab:** replacement locators for any locator failure, each verified on the live page (Self-Healer agent).
 
 The AI tabs need an LLM key in `.env`. See [section 14](#14-ai-agent-factory-and-the-four-agents).
+
+#### error_user login in the visual report
+
+These screenshots come from the Chromium test run in Codex. The first visual step opens the empty login form and masks the page's password hint in the screenshot.
+
+![TTACart login form with empty fields and the displayed password hint masked](docs/images/error-user-login.png)
+
+The second step signs in as `error_user` and asserts that the Products heading and inventory items have loaded. The screenshot shows the page after both checks pass.
+
+![TTACart Products page with six inventory items after error_user signs in](docs/images/error-user-inventory.png)
+
+To reproduce the screenshots, run the spec with attachments enabled, then open `tta-report/index.html`.
+
+```bash
+CI=1 ATTACH_SCREENSHOTS=true npx playwright test src/tests/e2e/e2e_login-error-user.spec.ts --project=chromium
+```
 
 ### Playwright HTML report
 
@@ -1049,7 +1099,7 @@ Sync readers (CSV, YAML) can drive test generation at collection time. Async rea
 
 ## CI
 
-[.github/workflows/playwright.yml](.github/workflows/playwright.yml) runs the suite on every push and pull request to `main`/`master`: installs dependencies and browsers, runs the tests headless, and uploads the Playwright HTML report as a build artifact.
+The [Playwright workflow](.github/workflows/playwright.yml) runs on pushes and pull requests to `main` and `master`. After `npm ci`, it runs `npm run lint`. A lint error stops the job before browser installation. When lint passes, the job installs the browsers, runs the tests headless, and uploads the Playwright HTML report.
 
 ## Author
 
