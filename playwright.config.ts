@@ -35,6 +35,7 @@ function resolveBaseURL(): string {
  */
 export default defineConfig({
   testDir: './src/tests',
+  testMatch: ['**/*.@(spec|test).?(c|m)[jt]s?(x)', '**/e2e-shard/login-spec-*.ts'],
   /* Run tests in files in parallel */
   fullyParallel: true,
   /* Fail the build on CI if you accidentally left test.only in the source code. */
@@ -49,8 +50,6 @@ export default defineConfig({
     ['html', { open: 'never' }],
     /* TTA custom report, written to tta-report/ (index.html always points to the latest run). */
     ['./src/utils/CustomReporter.ts'],
-    /* JSON results for the DeFlaky CLI, which scans test-results/ after each run. */
-    ['json', { outputFile: 'test-results/results.json' }],
   ],
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {

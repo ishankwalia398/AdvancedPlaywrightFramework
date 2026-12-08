@@ -10,7 +10,6 @@ RUN npm ci --ignore-scripts --no-audit --no-fund \
 
 COPY src/ ./src/
 COPY playwright.config.ts ./
-COPY labs/sharding/ ./labs/sharding/
 
 ENV CI=1 HOME=/tmp
 ENTRYPOINT ["/work/node_modules/.bin/playwright"]

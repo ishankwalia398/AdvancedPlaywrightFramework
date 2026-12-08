@@ -21,8 +21,6 @@ export interface Booking {
     bookingdates: BookingDates;
     additionalneeds?: string;
 }
-
-
 export interface CreateBookingResponse {
     bookingid: number;
     booking: Booking;
@@ -103,7 +101,7 @@ export class BookingApi {
     }
 
 
-    async getBooking(id: number): Promise<Booking> {
+      async getBooking(id: number): Promise<Booking> {
         const response = await this.getBookingResponse(id);
         if (!this.apiHelper.isSuccess(response)) {
             throw new Error(`[BookingApi] GET /booking/${id} failed: ${response.status()}`);

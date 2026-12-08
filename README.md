@@ -4,8 +4,6 @@ An end-to-end test automation framework built on **Playwright + TypeScript**, us
 
 Built by [The Testing Academy](https://thetestingacademy.com).
 
-[Getting started](#getting-started) · [Quality gates](#quality-gates) · [Running tests](#running-tests) · [Codex run screenshots](#error_user-login-in-the-visual-report)
-
 ## Tech stack
 
 | Area | Tool |
@@ -17,8 +15,6 @@ Built by [The Testing Academy](https://thetestingacademy.com).
 | Reporting | TTA custom reporter, Playwright HTML report |
 | Test data | CSV, YAML, Excel (`exceljs`), MySQL (`mysql2`), `@faker-js/faker` |
 | API assertions | `jsonpath-plus` (JSONPath), `ajv` + `ajv-formats` (JSON Schema) |
-| LLM | `LLMGateway` over Groq, OpenRouter, OpenAI, Anthropic, DeepSeek (built-in `fetch`, no SDKs); `createAgent()` factory |
-| Flaky detection | [DeFlaky](https://deflaky.com) CLI (`deflaky`), plus the report's build-vs-build diff |
 | CI | GitHub Actions |
 
 ## Folder structure
@@ -26,14 +22,15 @@ Built by [The Testing Academy](https://thetestingacademy.com).
 ```
 AdvancePlaywrightFramework3x
 ├── src/
-│   ├── ai/          → LLMGateway (Groq, OpenRouter, OpenAI, Claude, DeepSeek), agents/ (agentFactory + Test Data, RCA, Flaky, Self-Healer), prompts/
+│   ├── ai/          → AI helpers used by the TTA report (RCA, flaky analysis)
 │   ├── api/         → BookingApi: restful-booker service object with managed auth token
 │   ├── config/      → env.ts (reads .env), credentials.ts (TTACart login)
 │   ├── fixtures/    → test-base.ts: page-object and login-state fixtures; booker.fixture.ts: BookingApi and token
 │   ├── pages/       → BasePage + 7 TTACart page objects (login to checkout complete)
 │   ├── testdata/    → Test data files (logintestdata.json: the six TTACart users; booking.data.ts: random bookings; jsonschema/: AJV schemas)
-│   ├── tests/       → Test cases (*.spec.ts), e2e/ for full checkout journeys, apiTests/ for API specs, aiTests/ for LLM-backed specs
+│   ├── tests/       → Test cases (*.spec.ts), e2e/ for full checkout journeys, apiTests/ for API specs
 │   └── utils/       → UtilElementLocator, logger, reporter, DataGenerator, visualSteps, ApiHelper, data readers
+├── private-npm-nexus/ → Docker registry, shared npm package and two standalone Playwright projects
 ├── docs/
 ├── rules/
 ├── learnings/       → Notes on non-obvious problems and how they were solved
@@ -46,7 +43,7 @@ AdvancePlaywrightFramework3x
 
 ## Getting started
 
-Use Node.js 20.19+ on the 20.x line, 22.13+ on the 22.x line, or Node.js 24 LTS.
+Prerequisites: Node.js 20 or newer.
 
 ```bash
 git clone https://github.com/PramodDutta/AdvancePlaywrightFramework3x.git
@@ -59,36 +56,22 @@ cp .env.example .env           # then edit .env with your values
 npx playwright test            # run the suite
 ```
 
-## Quality gates
+## Share TTA Cart code through private npm
 
-![Before push: ESLint and TypeScript. Before a PR: five code review gates. In CI: ESLint and Playwright.](docs/images/quality-gates.webp)
+The two Playwright projects in this lab install `@tta/tta-cart-common` from a private Docker-hosted Nexus registry. The package owns the login, inventory and cart page objects, their Playwright fixtures, and the shared locator and reporting helpers. Each project owns its scenario and pins the release it uses.
 
-**Before pushing**, run the checks below. In a clone, `npm ci` or `npm install` enables the [pre-push hook](.githooks/pre-push). It checks the working tree in this order and stops the push if either command fails.
+<img src="learnings/diagrams/tta-cart-nexus-flow.png" width="460" alt="The publisher sends the compiled shared package to Docker Nexus. Both test repositories install it with reader credentials.">
 
-```bash
-npm run lint
-npm run typecheck
-```
-
-The [Playwright ESLint rules](eslint.config.mjs) catch missing awaits on supported calls, fixed sleeps, forced actions, and debugger pauses. Spec rules also catch focused tests, unconditional skips, and missing assertions. The type check compiles the framework and its Playwright configuration with [strict TypeScript settings](tsconfig.json) and emits no files.
-
-To see a failure locally, run `npm run lint -- --no-inline-config src/tests/e2e/e2e-checkout-eslint-error.spec.ts`. This ignores the teaching spec's inline suppression and reports the intentional violations.
-
-**Before opening a pull request**, review the diff against all five gates. Record a file and line, command result, or report artifact for each decision. Mark any check you could not run as **unverified**. [Review evidence guide](rules/quality-gates.md)
-
-| Review gate | What to check in this framework |
+| Consumer | What its test checks |
 | --- | --- |
-| [Framework patterns](rules/03_framework%20patterns.md) | Reuse the existing fixtures and page objects. For a TTACart journey, end each visual step on the page named in its title. |
-| [AI slop review](rules/01_ai-slop.md) | Verify unfamiliar methods exist and the assertion would catch the regression. For login, check that the inventory loads after sign-in. |
-| [Avoid overengineering](rules/04_overengineer.md) | Identify the current caller and requirement for a new helper, class, or dependency. Check whether an existing component already handles it. |
-| [Code security](rules/02_code-security.md) | Check what credentials could appear in screenshots, traces, logs, or AI prompts. Review npm advisories when dependencies change. |
-| [Ponytail review](rules/05_ponytail_Review.md) | Remove duplication while preserving evidence. A GET after a booking update proves persistence, so keep that assertion. |
+| [Repository 1](private-npm-nexus/repository-1/tests/locked-out-login.spec.ts) | A locked-out shopper sees the expected error and stays on the login page. |
+| [Repository 2](private-npm-nexus/repository-2/tests/add-to-cart.spec.ts) | A signed-in shopper adds the red shirt and finds it in the cart. |
 
-The [Codex login screenshots](#error_user-login-in-the-visual-report) show two gates in practice: the login step masks the password hint, and the next step captures the product inventory after its assertions pass.
+Both tests passed with version `1.0.0` installed from local Nexus. Check privacy by requesting the tarball without credentials. HTTP `401` confirms access is restricted. A new release is a separate version. In the example below, repository 2 adopts a new cart assertion while repository 1 keeps its existing lockfile.
 
-**In GitHub Actions**, pushes and PRs targeting `main` or `master` run ESLint before browser installation. If lint passes, the job installs browsers and runs Playwright headless. TypeScript checking runs in the local pre-push hook. [CI workflow](.github/workflows/playwright.yml)
+![Example minor release with repository 1 on version 1.0.0 and repository 2 on version 1.1.0](learnings/diagrams/tta-cart-version-upgrade.png)
 
-The [checkout lint demo](src/tests/e2e/e2e-checkout-eslint-error.spec.ts) also illustrates a separate runner check. Its inline ESLint suppression allows lint to pass, but the committed `test.only` still stops full-suite CI because Playwright enables `forbidOnly` there. [Runner configuration](playwright.config.ts)
+Follow the guide to provision Nexus on a laptop, AWS EC2, or DigitalOcean, choose what belongs in the common package, publish and inspect a version, and upgrade each consumer. [Step-by-step Nexus guide](learnings/2026-12-08-private-npm-nexus.md) · [Runnable lab](private-npm-nexus/README.md)
 
 ## Running tests
 
@@ -102,18 +85,12 @@ npx playwright test --debug                  # step through with the inspector
 ATTACH_SCREENSHOTS=true npx playwright test src/tests/e2e   # e2e specs with step screenshots
 
 BASE_URL=https://restful-booker.herokuapp.com npx playwright test src/tests/apiTests   # API specs
-
-npx playwright test src/tests/aiTests --project=chromium   # LLM specs (need an LLM key in .env)
-npm run flaky                                              # DeFlaky flake check, results in the Flaky tab
 ```
 
-> Don't add `--reporter=...` when you want the TTA report: it replaces the reporters in `playwright.config.ts`, and the TTA report is not written.
-
-The [TTACart E2E specs](src/tests/e2e/) cover login and checkout.
+The e2e specs in [src/tests/e2e/](src/tests/e2e/) all run the same TTACart checkout, each showing a different technique:
 
 | Spec | Shows |
 |---|---|
-| [e2e_login-error-user.spec.ts](src/tests/e2e/e2e_login-error-user.spec.ts) | Login as `error_user` and verify the product inventory. See the [step screenshots](#error_user-login-in-the-visual-report). |
 | [e2e-checkout.spec.ts](src/tests/e2e/e2e-checkout.spec.ts) | Page-object fixtures, login in `beforeEach` |
 | [e2e-checkout-with-visualStep.spec.ts](src/tests/e2e/e2e-checkout-with-visualStep.spec.ts) | One `visualStep` per page, login included |
 | [e2e-checkout_validFixture.spec.ts](src/tests/e2e/e2e-checkout_validFixture.spec.ts) | `validLogin` and `invalidLogin` state fixtures |
@@ -192,11 +169,7 @@ TTA_ENV=stg npx playwright test
 | `ATTACH_SCREENSHOTS` | `true` attaches a screenshot to every `visualStep()` |
 | `CHECKOUT_FIRST_NAME`, `CHECKOUT_LAST_NAME`, `CHECKOUT_POSTAL_CODE` | Optional fixed customer for `DataGenerator.checkoutCustomerFromEnv()` |
 | `LOG_LEVEL` | Logging verbosity |
-| Any LLM key below | Optional, turns on the AI agents (AI Verdict, Self-Heal) |
-| `DEFLAKY_API_KEY` | DeFlaky project token, used by `npm run flaky` to push to the DeFlaky dashboard |
-| `LLM_PROVIDER`, `LLM_ALLOWED_PROVIDERS` | Which LLM the [LLMGateway](src/ai/LLMGateway.ts) calls, and the company allowlist |
-| `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | LLM keys; set only the ones you use. `<PROVIDER>_MODEL` overrides the default model |
-| `LLM_TIMEOUT_MS`, `LLM_MAX_RETRIES` | Optional, gateway timeout (default 60000) and retries (default 2) |
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_API_KEY` | Optional, enables the AI Verdict tab |
 | `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE` | Optional, MySQL data-driven tests |
 
 > **Why `STANDARD_USER` and not `USERNAME`:** Windows always sets `USERNAME` to your login name, and dotenv does not overwrite variables that already exist, so a `USERNAME` in `.env` is silently ignored on Windows.
@@ -217,28 +190,8 @@ start tta-report/index.html       # Windows
 - `tta-report/index.html` always opens the **latest** run. `history.html` lists earlier runs.
 - Each test shows its steps, logs, screenshots, video and a downloadable trace.
 - The report refreshes itself every 5 seconds while tests are running.
-- **AI Data tab:** JSON produced by the Test Data agent during the run.
-- **AI Verdict tab:** an LLM root-cause analysis for each failed test (RCA agent), with a heuristic fallback.
-- **Flaky tab:** compares this run with the previous one (snapshots in `reports/runs/`), so it appears from the second run onwards. After `npm run flaky`, it also shows the DeFlaky FlakeScore and the pass rate of each test.
-- **Self-Heal tab:** replacement locators for any locator failure, each verified on the live page (Self-Healer agent).
-
-The AI tabs need an LLM key in `.env`. See [section 14](#14-ai-agent-factory-and-the-four-agents).
-
-#### error_user login in the visual report
-
-These screenshots come from the Chromium test run in Codex. The first visual step opens the empty login form and masks the page's password hint in the screenshot.
-
-![TTACart login form with empty fields and the displayed password hint masked](docs/images/error-user-login.png)
-
-The second step signs in as `error_user` and asserts that the Products heading and inventory items have loaded. The screenshot shows the page after both checks pass.
-
-![TTACart Products page with six inventory items after error_user signs in](docs/images/error-user-inventory.png)
-
-To reproduce the screenshots, run the spec with attachments enabled, then open `tta-report/index.html`.
-
-```bash
-CI=1 ATTACH_SCREENSHOTS=true npx playwright test src/tests/e2e/e2e_login-error-user.spec.ts --project=chromium
-```
+- **Flaky tab:** compares this run with the previous one (snapshots in `reports/runs/`), so it appears from the second run onwards.
+- **AI Verdict tab:** root-cause hints for failed tests, enabled when one of the AI API keys is set. The agent in [src/ai/agents/rcaAgent.ts](src/ai/agents/rcaAgent.ts) is currently heuristic; swap in a real LLM call when ready.
 
 ### Playwright HTML report
 
@@ -897,150 +850,6 @@ data/booking/totalprice must be number, data/booking/bookingdates/checkin must m
 | JSONPath | One named field's value | The response is deep, or you only care about some fields |
 | AJV schema | Missing or extra fields, wrong types, bad formats | You want to guard the contract, including fields you never assert on |
 
-### 13: LLM Gateway and AI test data
-
-**Concept:** [LLMGateway.ts](src/ai/LLMGateway.ts) is one class that sends a prompt to whichever LLM provider your company allows (Groq, OpenRouter, OpenAI, Anthropic Claude or DeepSeek) and gives back parsed JSON, or writes it to a file. [DataGenerator.checkoutCustomerAI()](src/utils/DataGenerator.ts) uses it to create the checkout customer in [e2e-checkout_DataGenAI.spec.ts](src/tests/aiTests/e2e-checkout_DataGenAI.spec.ts), with its prompt kept in [src/ai/prompts/](src/ai/prompts/checkoutCustomer.prompt.md).
-
-**Why:** Teams get approval for different providers, so a test should ask for "an LLM" and let `.env` decide which one, instead of each test speaking one vendor's API.
-
-**Q&A: why use this?**
-- **Q: How do I pick a provider?** A: Set `LLM_PROVIDER=groq` (or `openrouter`, `openai`, `anthropic`, `deepseek`) and its `*_API_KEY`. With `LLM_PROVIDER` empty, the first provider that has a key is used, free ones first. `LLM_ALLOWED_PROVIDERS=groq,openrouter` makes the gateway refuse any provider your company has not approved.
-- **Q: What if the model wraps the JSON in markdown or adds a sentence?** A: `askJson()` asks for JSON only, uses the provider's JSON mode where it is reliable, and then pulls the first valid JSON block out of the reply. If there is none, it throws `LLMGatewayError` with the raw reply attached.
-- **Q: What's the gotcha?** A: The same prompt gives the same answer, even at temperature 1: three calls once returned "Marisol, 63108" every time. The prompt has `{{FIRST_INITIAL}}`, `{{LAST_INITIAL}}` and `{{STATE}}` placeholders that Faker fills in before each call, so every customer is different. Also, the checkout test now fails if the LLM is unreachable; use `DataGenerator.checkoutCustomer()` where that is not acceptable.
-
-```mermaid
-flowchart LR
-    S["checkout spec"] --> D["DataGenerator.checkoutCustomerAI()"]
-    P["prompts/checkoutCustomer.prompt.md"] -->|placeholders filled by Faker| D
-    D --> G["LLMGateway.askJson()"]
-    E[".env: LLM_PROVIDER,<br/>LLM_ALLOWED_PROVIDERS, *_API_KEY"] --> G
-    G -->|"OpenAI-style /chat/completions"| O["Groq, OpenRouter,<br/>OpenAI, DeepSeek"]
-    G -->|"/v1/messages"| A["Anthropic Claude"]
-    O --> J["extractJson()"]
-    A --> J
-    J -->|"{ firstName, lastName, postalCode }"| F["checkoutStepOnePage.fillGuest()"]
-
-    classDef spec fill:#e8f0fe,stroke:#1a73e8,color:#0b2a5b
-    classDef pom fill:#e6f4ea,stroke:#1e8e3e,color:#0d3b1e
-    classDef util fill:#fef7e0,stroke:#f9ab00,color:#4a3500
-    class S,F spec
-    class D,G,J pom
-    class P,E,O,A util
-```
-
-```ts
-// src/utils/DataGenerator.ts (the agent itself is in section 14)
-static async checkoutCustomerAI(): Promise<CheckoutCustomer> {
-    // Random placeholders stop the model returning the same person on every call.
-    const { firstName, lastName, postalCode } = await checkoutCustomerAgent.run({
-        FIRST_INITIAL: faker.string.alpha({ casing: 'upper' }),
-        LAST_INITIAL: faker.string.alpha({ casing: 'upper' }),
-        STATE: faker.location.state(),
-    });
-    return { firstName, lastName, postalCode };
-}
-
-// src/tests/aiTests/e2e-checkout_DataGenAI.spec.ts
-await checkoutStepOnePage.fillGuest(await DataGenerator.checkoutCustomerAI());
-
-// Anywhere else: JSON back, or straight to a file
-const llm = new LLMGateway();                         // or new LLMGateway({ provider: 'groq' })
-const { data } = await llm.askJson<{ cases: string[] }>('Give 3 negative login test cases as {"cases": [...]}');
-await llm.askJsonToFile('...prompt...', 'reports/ai/login-cases.json');
-```
-
-| Provider | `LLM_PROVIDER` | Key | Default model | Cost |
-|---|---|---|---|---|
-| Groq | `groq` | `GROQ_API_KEY` | `llama-3.3-70b-versatile` | Free tier |
-| OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | `meta-llama/llama-3.3-70b-instruct:free` | Free `:free` models |
-| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-chat` | Paid, low cost |
-| OpenAI | `openai` | `OPENAI_API_KEY` | `gpt-4o-mini` | Paid |
-| Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | `claude-haiku-5-5` | Paid |
-
-Override any model with `<PROVIDER>_MODEL`, for example `GROQ_MODEL=...`.
-
-### 14: AI agent factory and the four agents
-
-**Concept:** [agentFactory.ts](src/ai/agents/agentFactory.ts) turns **a prompt file plus a JSON Schema** into an AI agent. `createAgent({ name, prompt, schema })` returns an agent whose `run(vars)` fills the prompt's `{{PLACEHOLDERS}}`, calls the [LLMGateway](src/ai/LLMGateway.ts), validates the reply with AJV and returns typed data. Four agents are built on it: **Test Data**, **RCA**, **Flaky** and **Self-Healer**, and each one feeds a tab of the TTA report.
-
-**Why:** Without a factory, every agent re-implements prompt loading, JSON parsing, validation and report wiring. With it, a new agent is about 20 lines, and every agent behaves the same way: same provider rules, same validation, same error handling.
-
-**Q&A: why use this?**
-- **Q: How do I add a new agent?** A: Write `src/ai/prompts/<name>.prompt.md` with `{{VARS}}`, then call `createAgent({ name, prompt, schema })` in `src/ai/agents/<name>Agent.ts`. The factory adds the schema to the system prompt, so the model is told the exact output shape. Set `attachAs: '<attachment-name>'` to make the output appear on the running test (that is how the AI Data and Self-Heal tabs get their data).
-- **Q: What if the model returns something wrong?** A: `run()` throws if a `{{VAR}}` is missing or the reply breaks the schema, showing the AJV error and the raw JSON. Agents that run inside the reporter (RCA) catch that and fall back to a heuristic, so the report never breaks. Agents that run inside a test (Test Data) let the test fail, so a broken AI step is visible.
-- **Q: What's the gotcha?** A: The TTA report is only written when its reporter runs. `npx playwright test --reporter=line` **replaces** the reporters in `playwright.config.ts`, so the AI tabs keep showing an old run. Run without `--reporter`, and check the run ID in the report header.
-
-```mermaid
-flowchart LR
-    subgraph Agents["Agent = prompt + schema"]
-        TD["Test Data<br/>testDataAgent.ts"]
-        RCA["RCA<br/>rcaAgent.ts"]
-        SH["Self-Healer<br/>selfHealAgent.ts"]
-    end
-    P["src/ai/prompts/*.prompt.md"] --> F
-    TD --> F["createAgent()<br/>fill {{VARS}}, add schema,<br/>AJV validate, attach"]
-    RCA --> F
-    SH --> F
-    F --> G["LLMGateway<br/>provider from .env"]
-    TD -->|"attach 'ai-data'"| R1["AI Data tab"]
-    RCA -->|"reporter onEnd"| R2["AI Verdict tab"]
-    SH -->|"attach 'self-heal'"| R3["Self-Heal tab"]
-    DF["DeFlaky CLI<br/>npm run flaky"] -->|"deflaky-data.js"| R4["Flaky tab"]
-    B["Build vs build diff<br/>flakyAnalyzer.ts"] --> R4
-
-    classDef spec fill:#e8f0fe,stroke:#1a73e8,color:#0b2a5b
-    classDef pom fill:#e6f4ea,stroke:#1e8e3e,color:#0d3b1e
-    classDef util fill:#fef7e0,stroke:#f9ab00,color:#4a3500
-    class TD,RCA,SH spec
-    class F,G pom
-    class P,DF,B,R1,R2,R3,R4 util
-```
-
-```ts
-// src/ai/agents/rcaAgent.ts: a whole agent is one createAgent() call
-export const rcaAgent = createAgent<RcaVerdict>({
-    name: 'rca',
-    prompt: 'rca.prompt.md',            // uses {{TITLE}}, {{FILE}}, {{ERROR}}, {{STACK}}
-    system: 'You are a senior SDET who debugs Playwright test failures.',
-    temperature: 0,
-    schema: {
-        type: 'object',
-        required: ['rootCause', 'severity', 'priority', 'fixes'],
-        properties: {
-            rootCause: { type: 'string', minLength: 1 },
-            severity: { enum: ['low', 'medium', 'high'] },
-            priority: { enum: ['P0', 'P1', 'P2', 'P3'] },
-            fixes: { type: 'array', items: { type: 'string' } },
-        },
-    },
-});
-
-// Calling it
-const verdict = await rcaAgent.run({ TITLE: t.fullTitle, FILE: t.location, ERROR: t.error, STACK: t.errorStack });
-```
-
-| Agent | Files | When it runs | Output | Report tab | Demo spec |
-|---|---|---|---|---|---|
-| **Test Data** | [testDataAgent.ts](src/ai/agents/testDataAgent.ts), [checkoutCustomer.prompt.md](src/ai/prompts/checkoutCustomer.prompt.md) | Inside the test: `DataGenerator.checkoutCustomerAI()` | `{ firstName, lastName, postalCode }`, attached as `ai-data` | AI Data | [e2e-checkout_DataGenAI.spec.ts](src/tests/aiTests/e2e-checkout_DataGenAI.spec.ts) |
-| **RCA** | [rcaAgent.ts](src/ai/agents/rcaAgent.ts), [rca.prompt.md](src/ai/prompts/rca.prompt.md) | Reporter `onEnd`, for each failed test (max 10) | `RcaVerdict { rootCause, severity, priority, fixes[] }`; heuristic fallback if the LLM fails | AI Verdict | [e2e-checkout-failure.spec.ts](src/tests/aiTests/e2e-checkout-failure.spec.ts) (one deliberate failure) |
-| **Flaky** | [flakyAnalyzer.ts](src/ai/agents/flakyAnalyzer.ts), [deflakyRun.js](src/utils/deflakyRun.js) | Every run (build vs previous build) + `npm run flaky` (DeFlaky, N runs) | Flaky/failing lists; DeFlaky FlakeScore and per-test pass rate | Flaky | [e2e-checkout-flaky.spec.ts](src/tests/aiTests/e2e-checkout-flaky.spec.ts) (one deliberate flake) |
-| **Self-Healer** | [selfHealAgent.ts](src/ai/agents/selfHealAgent.ts), [selfHeal.prompt.md](src/ai/prompts/selfHeal.prompt.md) | Auto `selfHealer` fixture in [test-base.ts](src/fixtures/test-base.ts), after a test fails on a locator | Replacement locators, each verified on the live page (1 match, visible), attached as `self-heal` | Self-Heal | [e2e-checkout-selfheal.spec.ts](src/tests/aiTests/e2e-checkout-selfheal.spec.ts) (stale `[data-test="checkout-button"]`) |
-
-**How each agent works:**
-- **Test Data:** the prompt has `{{FIRST_INITIAL}}`, `{{LAST_INITIAL}}` and `{{STATE}}` placeholders filled by Faker. Without them, the same prompt returned the same person every time. The schema requires a 5-digit `postalCode`.
-- **RCA:** the reporter's existing `analyzeFailure()` now calls `rcaAgent`. It is turned on by `hasApiKey()` in [providers.ts](src/ai/config/providers.ts), which now accepts any key the gateway supports.
-- **Flaky:** the report already compared this build with the previous one. [DeFlaky](https://deflaky.com) adds a FlakeScore over N runs: `npm run flaky` runs the spec through the `deflaky` CLI, pushes to the DeFlaky dashboard, then copies `.deflaky/last-run.json` to `tta-report/deflaky-data.js`, which the Flaky tab renders. A wrapper is needed because DeFlaky writes its results only after all runs end, and the TTA report is written during the last run. Playwright also has to write a JSON report (`test-results/results.json`) for DeFlaky to read.
-- **Self-Healer:** after a failure, it reads the dead locator from Playwright's call log (`waiting for locator(...)`). It captures the visible interactive elements of the failing page as compact JSON, not raw HTML, and asks for `page.locator()` selector strings so each one can be checked automatically. The test still fails: the healer only suggests, and never rewrites code.
-
-```bash
-npx playwright test src/tests/aiTests --project=chromium   # all AI demos (2 tests fail on purpose)
-npm run flaky                                              # DeFlaky: 2 runs, push, add to the Flaky tab
-npm run flaky -- src/tests/aiTests/e2e-checkout-flaky.spec.ts 5
-open tta-report/index.html
-```
-
-Full design notes: [learnings/2026-11-14-ai-agent-factory-plan.md](learnings/2026-11-14-ai-agent-factory-plan.md). DeFlaky commands: [learnings/2026-11-14-deflaky-commands.md](learnings/2026-11-14-deflaky-commands.md).
-
 ## Writing tests
 
 ### Page Object Model
@@ -1099,7 +908,7 @@ Sync readers (CSV, YAML) can drive test generation at collection time. Async rea
 
 ## CI
 
-The [Playwright workflow](.github/workflows/playwright.yml) runs on pushes and pull requests to `main` and `master`. After `npm ci`, it runs `npm run lint`. A lint error stops the job before browser installation. When lint passes, the job installs the browsers, runs the tests headless, and uploads the Playwright HTML report.
+[.github/workflows/playwright.yml](.github/workflows/playwright.yml) runs the suite on every push and pull request to `main`/`master`: installs dependencies and browsers, runs the tests headless, and uploads the Playwright HTML report as a build artifact.
 
 ## Author
 

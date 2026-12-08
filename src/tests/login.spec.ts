@@ -8,10 +8,4 @@ test.describe('POM with Login Page Simple', () => {
             // A valid login lands on the inventory page.
             await expect(page).toHaveTitle("TTACart - Products");
     });
-
-
-
-
-
-    
 });
